@@ -1,0 +1,16 @@
+# Local SSH material and generated deployment state
+.secrets/
+state/
+*.pem
+config/deploy.env
+.ssh-known-hosts
+
+# Runtime/download artifacts
+dist/
+*.log
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
