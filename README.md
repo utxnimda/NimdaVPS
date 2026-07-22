@@ -57,6 +57,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1
 | `HK_PORT` / `XJP_PORT` | AnyTLS 入口和回程端口 |
 | `LOCAL_PROXY_PORT` | 本机 HTTP/SOCKS5 混合端口，默认 7890 |
 | `SET_SYSTEM_PROXY` | 普通模式启动时是否自动设置 Windows 系统代理 |
+| `SHADOWROCKET_ENABLED` | 是否生成 Shadowrocket AnyTLS 二维码，默认 `true` |
+| `SHADOWROCKET_NAME` | 扫码导入后显示的节点名称 |
 | `SING_BOX_VERSION` | 固定稳定版，或填写 `latest` |
 | `*_ALLOW_CIDRS` | firewalld 启用时的来源允许列表 |
 
@@ -72,9 +74,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1
 
 普通模式支持浏览器和能够设置 HTTP/SOCKS5 代理的软件。`SET_SYSTEM_PROXY=true` 时会随 sing-box 启停设置/清理 Windows 系统代理。TUN 模式用于没有代理选项的软件；它会接管系统路由，停止对应的 sing-box 进程即可退出。
 
-## 云安全组（可选）
+## 使用 Shadowrocket
 
-当前部署不要求额外开放端口，因为脚本已自动走 SSH/22。若希望减少一层 SSH 封装，可在腾讯云安全组中设置：
+Shadowrocket 需要能够从 iPhone 直接连接 HK 的 AnyTLS 端口，不能使用 Windows 客户端的本机 SSH 隧道。先在云安全组中放行 HK TCP/`HK_PORT`，并让 `HK_ALLOW_CIDRS` 覆盖手机当前网络的公网出口地址；需要蜂窝/Wi-Fi 漫游时可使用 `0.0.0.0/0`，但应妥善保护随机口令和二维码。
+
+部署成功且 HK 入口可直连时，会生成：
+
+- `state\shadowrocket\shadowrocket-anytls.png`：用 Shadowrocket 首页左上角扫码导入。
+- `state\shadowrocket\shadowrocket-anytls.txt`：同一节点的 AnyTLS URI，供排障或剪贴板导入。
+- `state\shadowrocket\certificate-sha256.txt`：HK 证书固定指纹。
+- `state\shadowrocket\README.md`：首次导入检查和使用说明。
+
+扫码后先进入节点详情，确认“证书指纹/Fingerprint”与 `certificate-sha256.txt` 一致，再启用节点。服务端使用固定自签名证书，因此 Shadowrocket 节点允许非系统 CA，但仍通过证书 SHA-256 指纹校验服务器身份。若指纹字段为空，请升级 Shadowrocket 后重新扫描，不要直接连接。
+
+如果部署器只能通过 SSH/22 访问 HK，它不会保留可能误导用户的旧二维码，而会在 `state\shadowrocket\README.md` 写明需要开放的端口。开放后重新运行部署即可生成二维码。
+
+## 云安全组
+
+Windows 客户端当前部署不要求额外开放端口，因为脚本可自动走 SSH/22。Shadowrocket 等手机客户端必须直连 HK 业务端口。可在腾讯云安全组中设置：
 
 - HK TCP/443：仅允许需要使用代理的固定公网 IP。
 - XJP TCP/8443：仅允许 HK 公网 IP；若建立了 VPC 对等连接，再允许 HK 私网网段。
@@ -105,7 +122,8 @@ journalctl -u nimdavps-backhaul -n 100 --no-pager
 ## 安全边界
 
 - sing-box 只从其官方 GitHub release 下载，并使用 release API 提供的 SHA256 摘要校验。
-- AnyTLS 使用固定的自签名证书，不使用 `insecure: true`。
+- AnyTLS 使用固定的自签名证书。sing-box 客户端直接信任固定 PEM；Shadowrocket 使用非系统 CA 模式并固定证书 SHA-256 指纹。
+- 二维码由固定版本、固定 SHA256 的无依赖 `Net.Codecrete.QrCodeGenerator` 在本机生成，不会把 URI 或口令发送给在线二维码服务。
 - Linux 服务使用非 root 的 `nimdavps` 用户运行，仅授予绑定低端口所需能力。
 - SSH 主机密钥固定在生成状态中，隧道使用 `StrictHostKeyChecking=yes`。
 - 仓库不会保存 `.pem`、`config/deploy.env`、`state` 或生成口令。

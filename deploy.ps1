@@ -14,6 +14,12 @@ $StateDir = Join-Path $ProjectRoot "state"
 $KnownHosts = Join-Path $StateDir "known_hosts"
 $Installer = Join-Path $ProjectRoot "scripts\install-node.sh"
 $BackhaulInstaller = Join-Path $ProjectRoot "scripts\install-ssh-backhaul.sh"
+$ShadowrocketGenerator = Join-Path $ProjectRoot "scripts\shadowrocket-client.ps1"
+
+if (-not (Test-Path -LiteralPath $ShadowrocketGenerator -PathType Leaf)) {
+    throw "缺少安装脚本：$ShadowrocketGenerator"
+}
+. $ShadowrocketGenerator
 
 function Write-Step {
     param([string]$Message)
@@ -686,7 +692,7 @@ function Main {
             throw "找不到 $command，请先安装 Windows OpenSSH Client。"
         }
     }
-    foreach ($requiredScript in $Installer, $BackhaulInstaller) {
+    foreach ($requiredScript in $Installer, $BackhaulInstaller, $ShadowrocketGenerator) {
         if (-not (Test-Path -LiteralPath $requiredScript -PathType Leaf)) {
             throw "缺少安装脚本：$requiredScript"
         }
@@ -713,6 +719,13 @@ function Main {
     }
     $systemProxyValue = (Get-RequiredSetting $settings 'SET_SYSTEM_PROXY').ToLowerInvariant()
     if ($systemProxyValue -notin @('true', 'false')) { throw "SET_SYSTEM_PROXY 必须是 true 或 false" }
+    $shadowrocketValue = (Get-Setting $settings 'SHADOWROCKET_ENABLED' 'true').ToLowerInvariant()
+    if ($shadowrocketValue -notin @('true', 'false')) { throw "SHADOWROCKET_ENABLED 必须是 true 或 false" }
+    $shadowrocketEnabled = $shadowrocketValue -eq 'true'
+    $shadowrocketName = Get-Setting $settings 'SHADOWROCKET_NAME' 'NimdaVPS'
+    if ($shadowrocketEnabled -and [string]::IsNullOrWhiteSpace($shadowrocketName)) {
+        throw "SHADOWROCKET_NAME 不能为空"
+    }
     $versionSetting = Get-RequiredSetting $settings 'SING_BOX_VERSION'
     if ($versionSetting -ne 'latest' -and $versionSetting -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+$') {
         throw "SING_BOX_VERSION 格式错误：$versionSetting"
@@ -840,6 +853,39 @@ function Main {
     if (-not $versionMatch.Success) { throw "无法识别服务器 sing-box 版本：$versionOutput" }
     $installedVersion = $versionMatch.Groups[1].Value
     $clientDir = Install-WindowsClient $installedVersion $settings $clientPassword $hkCert $clientServer $clientServerPort $useSshEntry $entryKeyPath
+
+    if ($shadowrocketEnabled) {
+        Write-Step "生成 Shadowrocket AnyTLS 二维码"
+        $shadowrocketDir = Join-Path $StateDir 'shadowrocket'
+        if ($useSshEntry) {
+            New-Item -ItemType Directory -Path $shadowrocketDir -Force | Out-Null
+            foreach ($name in 'shadowrocket-anytls.png', 'shadowrocket-anytls.svg', 'shadowrocket-anytls.txt', 'certificate-sha256.txt') {
+                $stalePath = Join-Path $shadowrocketDir $name
+                if (Test-Path -LiteralPath $stalePath) { Remove-Item -LiteralPath $stalePath -Force }
+            }
+            $mobileReadme = @(
+                '# Shadowrocket 客户端尚未生成',
+                '',
+                '当前 Windows 客户端通过本机 SSH/22 隧道连接 HK，手机无法复用 127.0.0.1:1443。',
+                '',
+                "请先在云安全组和服务器防火墙中允许手机网络访问 HK TCP/$hkPort，然后重新运行 deploy.ps1。当部署输出显示 HK 直连 TCP/TLS 后，本目录会生成可扫描的二维码。"
+            ) -join "`n"
+            Write-Utf8NoBom (Join-Path $shadowrocketDir 'README.md') ($mobileReadme + "`n")
+            Write-Host "未生成 Shadowrocket 二维码：HK/$hkPort 当前只能通过 Windows SSH 隧道访问。" -ForegroundColor Yellow
+        } else {
+            $shadowrocketBundle = New-ShadowrocketClientBundle `
+                -OutputDir $shadowrocketDir `
+                -DownloadDir (Join-Path $StateDir 'downloads') `
+                -Server $hkPublic `
+                -Port $hkPort `
+                -Password $clientPassword `
+                -TlsName (Get-RequiredSetting $settings 'HK_TLS_NAME') `
+                -CertificatePath $hkCert `
+                -NodeName $shadowrocketName `
+                -ExpectedExitIp (Get-RequiredSetting $settings 'XJP_PUBLIC_IP')
+            Write-Host "Shadowrocket 二维码：$($shadowrocketBundle.QrCode)" -ForegroundColor Green
+        }
+    }
 
     if (-not $SkipEndToEndTest) {
         Write-Step "执行端到端出口验证"
