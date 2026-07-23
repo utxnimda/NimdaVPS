@@ -78,6 +78,7 @@ function New-MihomoClientBundle {
 
     New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
     $node = ConvertTo-MihomoYamlScalar $NodeName
+    $nodeRule = $NodeName.Replace("'", "''")
     $serverValue = ConvertTo-MihomoYamlScalar $Server
     $passwordValue = ConvertTo-MihomoYamlScalar $Password
     $tlsNameValue = ConvertTo-MihomoYamlScalar $TlsName
@@ -155,7 +156,6 @@ proxy-groups:
     type: select
     proxies:
       - $node
-      - DIRECT
   - name: DEFAULT
     type: select
     proxies:
@@ -170,9 +170,13 @@ proxy-groups:
       - DIRECT
 
 rules:
-  # Put custom PROCESS-NAME/DOMAIN rules above the private-network rules.
-  - 'PROCESS-NAME,Codex.exe,PROXY'
+  # Codex is pinned to NimdaVPS even when DEFAULT is DIRECT.
+  - 'PROCESS-NAME-WILDCARD,*codex*,$nodeRule'
+
+  # Core services that must use the proxy.
   - 'DOMAIN,api.ipify.org,PROXY'
+  - 'DOMAIN-SUFFIX,services.googleapis.cn,PROXY'
+  - 'DOMAIN-SUFFIX,xn--ngstr-lra8j.com,PROXY'
   - 'DOMAIN-SUFFIX,openai.com,PROXY'
   - 'DOMAIN-SUFFIX,chatgpt.com,PROXY'
   - 'DOMAIN-SUFFIX,oaistatic.com,PROXY'
@@ -181,9 +185,66 @@ rules:
   - 'DOMAIN-SUFFIX,githubusercontent.com,PROXY'
   - 'DOMAIN-SUFFIX,google.com,PROXY'
   - 'DOMAIN-SUFFIX,googleapis.com,PROXY'
+  - 'DOMAIN-SUFFIX,googleusercontent.com,PROXY'
+  - 'DOMAIN-SUFFIX,googlevideo.com,PROXY'
   - 'DOMAIN-SUFFIX,gstatic.com,PROXY'
+  - 'DOMAIN-SUFFIX,ggpht.com,PROXY'
+  - 'DOMAIN-SUFFIX,gvt0.com,PROXY'
+  - 'DOMAIN-SUFFIX,gvt1.com,PROXY'
   - 'DOMAIN-SUFFIX,youtube.com,PROXY'
   - 'DOMAIN-SUFFIX,ytimg.com,PROXY'
+  - 'DOMAIN-KEYWORD,gmail,PROXY'
+  - 'DOMAIN-KEYWORD,facebook,PROXY'
+  - 'DOMAIN-SUFFIX,fb.me,PROXY'
+  - 'DOMAIN-SUFFIX,fbcdn.net,PROXY'
+  - 'DOMAIN-KEYWORD,twitter,PROXY'
+  - 'DOMAIN-SUFFIX,twimg.com,PROXY'
+  - 'DOMAIN-KEYWORD,instagram,PROXY'
+  - 'DOMAIN-KEYWORD,dropbox,PROXY'
+  - 'DOMAIN-KEYWORD,blogspot,PROXY'
+  - 'DOMAIN-KEYWORD,whatsapp,PROXY'
+  - 'DOMAIN-SUFFIX,telegram.org,PROXY'
+  - 'DOMAIN-SUFFIX,telegra.ph,PROXY'
+  - 'DOMAIN-SUFFIX,wikipedia.org,PROXY'
+  - 'DOMAIN-SUFFIX,wikimedia.org,PROXY'
+  - 'DOMAIN-SUFFIX,medium.com,PROXY'
+  - 'DOMAIN-SUFFIX,docker.com,PROXY'
+
+  # Useful reject rules imported from the current Biuuu profile.
+  - 'DOMAIN-KEYWORD,adservice,REJECT'
+  - 'DOMAIN-KEYWORD,adwords,REJECT'
+  - 'DOMAIN-SUFFIX,doubleclick.net,REJECT'
+  - 'DOMAIN-SUFFIX,appsflyer.com,REJECT'
+  - 'DOMAIN-KEYWORD,mopub,REJECT'
+  - 'DOMAIN-KEYWORD,umeng,REJECT'
+  - 'DOMAIN-SUFFIX,vungle.com,REJECT'
+
+  # Common mainland services imported from Biuuu stay direct.
+  - 'DOMAIN-KEYWORD,alicdn,DIRECT'
+  - 'DOMAIN-KEYWORD,alipay,DIRECT'
+  - 'DOMAIN-KEYWORD,taobao,DIRECT'
+  - 'DOMAIN-KEYWORD,baidu,DIRECT'
+  - 'DOMAIN-SUFFIX,163.com,DIRECT'
+  - 'DOMAIN-SUFFIX,bilibili.com,DIRECT'
+  - 'DOMAIN-SUFFIX,bilivideo.com,DIRECT'
+  - 'DOMAIN-SUFFIX,csdn.net,DIRECT'
+  - 'DOMAIN-SUFFIX,douban.com,DIRECT'
+  - 'DOMAIN-SUFFIX,doubanio.com,DIRECT'
+  - 'DOMAIN-SUFFIX,iqiyi.com,DIRECT'
+  - 'DOMAIN-SUFFIX,jd.com,DIRECT'
+  - 'DOMAIN-SUFFIX,meituan.com,DIRECT'
+  - 'DOMAIN-SUFFIX,meituan.net,DIRECT'
+  - 'DOMAIN-SUFFIX,qcloud.com,DIRECT'
+  - 'DOMAIN-SUFFIX,qq.com,DIRECT'
+  - 'DOMAIN-SUFFIX,taobao.com,DIRECT'
+  - 'DOMAIN-SUFFIX,tencent.com,DIRECT'
+  - 'DOMAIN-SUFFIX,tmall.com,DIRECT'
+  - 'DOMAIN-SUFFIX,weibo.com,DIRECT'
+  - 'DOMAIN-SUFFIX,youku.com,DIRECT'
+  - 'DOMAIN-SUFFIX,zhihu.com,DIRECT'
+  - 'DOMAIN-SUFFIX,zhimg.com,DIRECT'
+
+  # Private networks and remaining mainland traffic stay direct.
   - 'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve'
   - 'IP-CIDR,100.64.0.0/10,DIRECT,no-resolve'
   - 'IP-CIDR,127.0.0.0/8,DIRECT,no-resolve'
@@ -203,8 +264,9 @@ rules:
         '',
         'The default mode is Rule:',
         '',
-        '- PROXY selects NimdaVPS by default. Select DIRECT to disable explicit proxy rules temporarily.',
+        '- PROXY is pinned to NimdaVPS, so explicit proxy rules cannot accidentally fall back to DIRECT.',
         '- DEFAULT selects DIRECT by default, so only processes and domains near the top of rules use the proxy. Select PROXY to proxy other unmatched traffic.',
+        '- Codex process names are pinned directly to NimdaVPS by a PROCESS-NAME-WILDCARD rule.',
         '- To proxy everything captured by the client, switch to Global mode and select NimdaVPS in GLOBAL.',
         '- System proxy mode captures applications that honor the Windows HTTP proxy. Enable TUN to apply process rules and capture most other applications.',
         '',

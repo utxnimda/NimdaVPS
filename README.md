@@ -88,11 +88,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\generate-mihomo.ps
 
 配置默认使用 Rule 模式：
 
-- `PROXY` 默认指向 NimdaVPS，切换为 DIRECT 可临时关闭显式代理规则。
-- `DEFAULT` 默认 DIRECT，因此 Codex、OpenAI、GitHub、Google 和 YouTube 等预置规则走代理，其余流量直连。
+- `PROXY` 固定指向 NimdaVPS，避免误选 DIRECT 后让 Google 等显式代理规则直连。
+- `DEFAULT` 默认 DIRECT；Codex 进程固定使用 NimdaVPS，OpenAI、GitHub、Google 和 YouTube 等预置规则走代理，其余流量直连。
 - 将 `DEFAULT` 切换为 `PROXY`，未命中直连规则的流量也会走代理。
 - 切换客户端到 Global 模式并在 GLOBAL 中选择 NimdaVPS，可让全部被客户端接管的流量走代理。
-- 需要按进程或域名定制时，在 `rules` 顶部添加 `PROCESS-NAME`、`DOMAIN` 或 `DOMAIN-SUFFIX` 规则。规则按从上到下的顺序匹配。
+- 配置还包含从本机 Biuuu 配置整理的常用国外代理、国内直连和广告拦截规则。
+- 需要按进程或域名定制时，在 `rules` 顶部添加 `PROCESS-NAME-WILDCARD`、`PROCESS-NAME`、`DOMAIN` 或 `DOMAIN-SUFFIX` 规则。规则按从上到下的顺序匹配。
 
 使用系统代理时，只有遵循系统 HTTP 代理的软件会被接管；开启客户端 TUN 后，进程规则和大多数其它程序流量也会生效。生成配置包含代理口令和证书指纹，`state` 已被 Git 忽略，不要把该文件上传到公开订阅。
 
