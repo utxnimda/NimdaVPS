@@ -31,8 +31,8 @@ SSH 回退使用单独生成的 Ed25519 密钥。服务器上的授权行带有 
 当前这组服务器实测结果：
 
 - HK 与 XJP 的 `10.5.0.8` / `10.3.0.15` 私网不互通。
-- 腾讯云安全组未放行 HK/443 和 XJP/8443。
-- 脚本已自动使用两段 SSH/22 TCP 回退。
+- 腾讯云轻量云防火墙已放行 HK/443，XJP/8443 仍不对公网开放。
+- 本机直连 HK/443；HK 到 XJP 使用受限 SSH/22 TCP 回程。
 - 端到端出口实测为 XJP 公网 IP `43.160.233.52`。
 
 ## 一键部署
@@ -59,6 +59,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1
 | `SET_SYSTEM_PROXY` | 普通模式启动时是否自动设置 Windows 系统代理 |
 | `SHADOWROCKET_ENABLED` | 是否生成 Shadowrocket AnyTLS 二维码，默认 `true` |
 | `SHADOWROCKET_NAME` | 扫码导入后显示的节点名称 |
+| `MIHOMO_ENABLED` | 是否生成 Clash/Mihomo 分流配置，默认 `true` |
+| `MIHOMO_NAME` | Clash/Mihomo 中显示的节点名称 |
 | `SING_BOX_VERSION` | 固定稳定版，或填写 `latest` |
 | `*_ALLOW_CIDRS` | firewalld 启用时的来源允许列表 |
 
@@ -73,6 +75,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1
 - 代理已运行时，可执行 `powershell -File state\client\测试代理.ps1` 检查出口。
 
 普通模式支持浏览器和能够设置 HTTP/SOCKS5 代理的软件。`SET_SYSTEM_PROXY=true` 时会随 sing-box 启停设置/清理 Windows 系统代理。TUN 模式用于没有代理选项的软件；它会接管系统路由，停止对应的 sing-box 进程即可退出。
+
+## 使用 Clash/Mihomo 分流
+
+HK 入口可直连时，部署器会生成 `state\mihomo\config.yaml`。将它作为本地配置导入使用 Mihomo/Clash Meta 内核的客户端；传统 Clash Premium 内核不支持 AnyTLS。
+
+只需刷新本地配置而不重新部署服务器时，可运行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\generate-mihomo.ps1
+```
+
+配置默认使用 Rule 模式：
+
+- `PROXY` 默认指向 NimdaVPS，切换为 DIRECT 可临时关闭显式代理规则。
+- `DEFAULT` 默认 DIRECT，因此 Codex、OpenAI、GitHub、Google 和 YouTube 等预置规则走代理，其余流量直连。
+- 将 `DEFAULT` 切换为 `PROXY`，未命中直连规则的流量也会走代理。
+- 切换客户端到 Global 模式并在 GLOBAL 中选择 NimdaVPS，可让全部被客户端接管的流量走代理。
+- 需要按进程或域名定制时，在 `rules` 顶部添加 `PROCESS-NAME`、`DOMAIN` 或 `DOMAIN-SUFFIX` 规则。规则按从上到下的顺序匹配。
+
+使用系统代理时，只有遵循系统 HTTP 代理的软件会被接管；开启客户端 TUN 后，进程规则和大多数其它程序流量也会生效。生成配置包含代理口令和证书指纹，`state` 已被 Git 忽略，不要把该文件上传到公开订阅。
 
 ## 使用 Shadowrocket
 

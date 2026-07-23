@@ -15,11 +15,15 @@ $KnownHosts = Join-Path $StateDir "known_hosts"
 $Installer = Join-Path $ProjectRoot "scripts\install-node.sh"
 $BackhaulInstaller = Join-Path $ProjectRoot "scripts\install-ssh-backhaul.sh"
 $ShadowrocketGenerator = Join-Path $ProjectRoot "scripts\shadowrocket-client.ps1"
+$MihomoGenerator = Join-Path $ProjectRoot "scripts\mihomo-client.ps1"
 
-if (-not (Test-Path -LiteralPath $ShadowrocketGenerator -PathType Leaf)) {
-    throw "缺少安装脚本：$ShadowrocketGenerator"
+foreach ($generator in $ShadowrocketGenerator, $MihomoGenerator) {
+    if (-not (Test-Path -LiteralPath $generator -PathType Leaf)) {
+        throw "缺少安装脚本：$generator"
+    }
 }
 . $ShadowrocketGenerator
+. $MihomoGenerator
 
 function Write-Step {
     param([string]$Message)
@@ -692,7 +696,7 @@ function Main {
             throw "找不到 $command，请先安装 Windows OpenSSH Client。"
         }
     }
-    foreach ($requiredScript in $Installer, $BackhaulInstaller, $ShadowrocketGenerator) {
+    foreach ($requiredScript in $Installer, $BackhaulInstaller, $ShadowrocketGenerator, $MihomoGenerator) {
         if (-not (Test-Path -LiteralPath $requiredScript -PathType Leaf)) {
             throw "缺少安装脚本：$requiredScript"
         }
@@ -725,6 +729,13 @@ function Main {
     $shadowrocketName = Get-Setting $settings 'SHADOWROCKET_NAME' 'NimdaVPS'
     if ($shadowrocketEnabled -and [string]::IsNullOrWhiteSpace($shadowrocketName)) {
         throw "SHADOWROCKET_NAME 不能为空"
+    }
+    $mihomoValue = (Get-Setting $settings 'MIHOMO_ENABLED' 'true').ToLowerInvariant()
+    if ($mihomoValue -notin @('true', 'false')) { throw "MIHOMO_ENABLED 必须是 true 或 false" }
+    $mihomoEnabled = $mihomoValue -eq 'true'
+    $mihomoName = Get-Setting $settings 'MIHOMO_NAME' 'NimdaVPS'
+    if ($mihomoEnabled -and [string]::IsNullOrWhiteSpace($mihomoName)) {
+        throw "MIHOMO_NAME 不能为空"
     }
     $versionSetting = Get-RequiredSetting $settings 'SING_BOX_VERSION'
     if ($versionSetting -ne 'latest' -and $versionSetting -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+$') {
@@ -884,6 +895,37 @@ function Main {
                 -NodeName $shadowrocketName `
                 -ExpectedExitIp (Get-RequiredSetting $settings 'XJP_PUBLIC_IP')
             Write-Host "Shadowrocket 二维码：$($shadowrocketBundle.QrCode)" -ForegroundColor Green
+        }
+    }
+
+    if ($mihomoEnabled) {
+        Write-Step "生成 Clash/Mihomo 分流配置"
+        $mihomoDir = Join-Path $StateDir 'mihomo'
+        if ($useSshEntry) {
+            New-Item -ItemType Directory -Path $mihomoDir -Force | Out-Null
+            $staleConfig = Join-Path $mihomoDir 'config.yaml'
+            if (Test-Path -LiteralPath $staleConfig) { Remove-Item -LiteralPath $staleConfig -Force }
+            $mihomoReadme = @(
+                '# Clash/Mihomo 客户端尚未生成',
+                '',
+                '当前 Windows 客户端通过本机 SSH/22 隧道连接 HK；通用 Clash/Mihomo 配置无法自行建立该 SSH 入口隧道。',
+                '',
+                "请先允许本机访问 HK TCP/$hkPort，然后重新运行 deploy.ps1。"
+            ) -join "`n"
+            Write-Utf8NoBom (Join-Path $mihomoDir 'README.md') ($mihomoReadme + "`n")
+            Write-Host "未生成 Clash/Mihomo 配置：HK/$hkPort 当前只能通过 Windows SSH 隧道访问。" -ForegroundColor Yellow
+        } else {
+            $mihomoBundle = New-MihomoClientBundle `
+                -OutputDir $mihomoDir `
+                -Server $hkPublic `
+                -Port $hkPort `
+                -Password $clientPassword `
+                -TlsName (Get-RequiredSetting $settings 'HK_TLS_NAME') `
+                -CertificatePath $hkCert `
+                -NodeName $mihomoName `
+                -MixedPort ([int](Get-RequiredSetting $settings 'LOCAL_PROXY_PORT')) `
+                -ExpectedExitIp (Get-RequiredSetting $settings 'XJP_PUBLIC_IP')
+            Write-Host "Clash/Mihomo 配置：$($mihomoBundle.Config)" -ForegroundColor Green
         }
     }
 
