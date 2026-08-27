@@ -31,9 +31,18 @@ SSH 回退使用单独生成的 Ed25519 密钥。服务器上的授权行带有 
 当前这组服务器实测结果：
 
 - HK 与 XJP 的 `10.5.0.8` / `10.3.0.15` 私网不互通。
-- 腾讯云轻量云防火墙已放行 HK/443，XJP/8443 仍不对公网开放。
+- 腾讯云轻量云防火墙需放行 HK/443，并仅向授权客户端公网 IP 放行 XJP/8443。
 - 本机直连 HK/443；HK 到 XJP 使用受限 SSH/22 TCP 回程。
 - 端到端出口实测为 XJP 公网 IP `43.160.233.52`。
+
+启用 `MIHOMO_XJP_DIRECT_ENABLED=true` 后，Clash/Mihomo 客户端会采用另一层自动策略：
+
+```text
+本机 ──优先──> XJP ──> Internet
+  └──回退──> HK ──SSH TCP 回程──> XJP ──> Internet
+```
+
+自动组每 20 秒通过代理访问 HTTPS 探测地址。XJP 直连在 1.5 秒内探测失败时切到 HK 双跳；恢复后重新优先使用 XJP。这个检查反映真实 TCP/TLS/HTTPS 可用性，比 ICMP ping 更接近浏览器和 Codex 的实际体验。
 
 ## 一键部署
 
@@ -61,6 +70,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1
 | `SHADOWROCKET_NAME` | 扫码导入后显示的节点名称 |
 | `MIHOMO_ENABLED` | 是否生成 Clash/Mihomo 分流配置，默认 `true` |
 | `MIHOMO_NAME` | Clash/Mihomo 中显示的节点名称 |
+| `MIHOMO_XJP_DIRECT_ENABLED` | 是否让 Clash 优先直连 XJP，失败时回退 HK → XJP |
 | `SING_BOX_VERSION` | 固定稳定版，或填写 `latest` |
 | `*_ALLOW_CIDRS` | firewalld 启用时的来源允许列表 |
 
@@ -88,7 +98,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\generate-mihomo.ps
 
 配置默认使用 Rule 模式：
 
-- `PROXY` 固定指向 NimdaVPS，避免误选 DIRECT 后让 Google 等显式代理规则直连。
+- `PROXY` 默认选择 `NimdaVPS-AUTO`：XJP 直连健康时优先使用，探测失败时自动回退到 HK → XJP；也可在 Clash Verge 中手动强制某条链路。
 - `DEFAULT` 默认 DIRECT；Codex 进程固定使用 NimdaVPS，OpenAI、GitHub、Google 和 YouTube 等预置规则走代理，其余流量直连。
 - 将 `DEFAULT` 切换为 `PROXY`，未命中直连规则的流量也会走代理。
 - 切换客户端到 Global 模式并在 GLOBAL 中选择 NimdaVPS，可让全部被客户端接管的流量走代理。
@@ -114,10 +124,10 @@ Shadowrocket 需要能够从 iPhone 直接连接 HK 的 AnyTLS 端口，不能�
 
 ## 云安全组
 
-Windows 客户端当前部署不要求额外开放端口，因为脚本可自动走 SSH/22。Shadowrocket 等手机客户端必须直连 HK 业务端口。可在腾讯云安全组中设置：
+基础双跳不要求对公网开放 XJP 业务端口，因为脚本可自动走 SSH/22；启用 Clash 的 XJP 直连优先后，才需要向授权客户端开放 XJP/8443。Shadowrocket 等手机客户端必须直连 HK 业务端口。可在腾讯云安全组中设置：
 
 - HK TCP/443：仅允许需要使用代理的固定公网 IP。
-- XJP TCP/8443：仅允许 HK 公网 IP；若建立了 VPC 对等连接，再允许 HK 私网网段。
+- XJP TCP/8443：启用 Clash 的 XJP 直连优先时，仅允许每台授权客户端的公网 IP `/32`；未启用时只允许 HK 公网 IP。若建立了 VPC 对等连接，再允许 HK 私网网段。
 
 重新运行 `deploy.ps1` 后，脚本会自动优先选择新开放的直连路径。不要把 XJP/8443 无限制暴露到公网。
 

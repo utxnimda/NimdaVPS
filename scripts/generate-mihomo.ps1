@@ -59,6 +59,15 @@ $nodeName = if ($settings.ContainsKey('MIHOMO_NAME') -and $settings['MIHOMO_NAME
 } else {
     'NimdaVPS'
 }
+$xjpDirectValue = if ($settings.ContainsKey('MIHOMO_XJP_DIRECT_ENABLED') -and $settings['MIHOMO_XJP_DIRECT_ENABLED']) {
+    ([string]$settings['MIHOMO_XJP_DIRECT_ENABLED']).ToLowerInvariant()
+} else {
+    'false'
+}
+if ($xjpDirectValue -notin @('true', 'false')) {
+    throw 'MIHOMO_XJP_DIRECT_ENABLED must be true or false.'
+}
+$xjpDirectEnabled = $xjpDirectValue -eq 'true'
 
 $bundle = New-MihomoClientBundle `
     -OutputDir $resolvedOutputDir `
@@ -69,6 +78,12 @@ $bundle = New-MihomoClientBundle `
     -CertificatePath (Join-Path $projectRoot 'state\certs\hk-ca.pem') `
     -NodeName $nodeName `
     -MixedPort ([int](Get-MihomoRequiredValue $settings 'LOCAL_PROXY_PORT')) `
-    -ExpectedExitIp (Get-MihomoRequiredValue $settings 'XJP_PUBLIC_IP')
+    -ExpectedExitIp (Get-MihomoRequiredValue $settings 'XJP_PUBLIC_IP') `
+    -XjpDirectEnabled $xjpDirectEnabled `
+    -XjpServer (Get-MihomoRequiredValue $settings 'XJP_PUBLIC_IP') `
+    -XjpPort ([int](Get-MihomoRequiredValue $settings 'XJP_PORT')) `
+    -XjpPassword (Get-MihomoRequiredValue $secrets 'BACKHAUL_PASSWORD') `
+    -XjpTlsName (Get-MihomoRequiredValue $settings 'XJP_TLS_NAME') `
+    -XjpCertificatePath (Join-Path $projectRoot 'state\certs\xjp-ca.pem')
 
 Write-Host "Clash/Mihomo configuration generated: $($bundle.Config)"

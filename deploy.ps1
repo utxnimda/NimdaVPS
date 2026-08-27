@@ -737,6 +737,11 @@ function Main {
     if ($mihomoEnabled -and [string]::IsNullOrWhiteSpace($mihomoName)) {
         throw "MIHOMO_NAME 不能为空"
     }
+    $mihomoXjpDirectValue = (Get-Setting $settings 'MIHOMO_XJP_DIRECT_ENABLED' 'false').ToLowerInvariant()
+    if ($mihomoXjpDirectValue -notin @('true', 'false')) {
+        throw "MIHOMO_XJP_DIRECT_ENABLED 必须是 true 或 false"
+    }
+    $mihomoXjpDirectEnabled = $mihomoXjpDirectValue -eq 'true'
     $versionSetting = Get-RequiredSetting $settings 'SING_BOX_VERSION'
     if ($versionSetting -ne 'latest' -and $versionSetting -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+$') {
         throw "SING_BOX_VERSION 格式错误：$versionSetting"
@@ -803,10 +808,15 @@ function Main {
         $upstreamHost = '127.0.0.1'
         Write-Host "业务端口不可达，自动回退到受限 SSH TCP 隧道（XJP/22）。" -ForegroundColor Yellow
         Prepare-SshBackhaul $hk $xjp $settings $remoteState
-        Write-Host "SSH 回退已选定，将 XJP 业务端口收紧为仅监听 127.0.0.1。"
+        $xjpListenAddress = if ($mihomoXjpDirectEnabled) { '::' } else { '127.0.0.1' }
+        if ($mihomoXjpDirectEnabled) {
+            Write-Host "SSH 回退已选定；XJP 同时保留公网监听，供 Clash/Mihomo 直连优先策略使用。"
+        } else {
+            Write-Host "SSH 回退已选定，将 XJP 业务端口收紧为仅监听 127.0.0.1。"
+        }
         Write-NodeEnv $xjpEnv ([ordered]@{
             ROLE = 'xjp'
-            LISTEN_ADDRESS = '127.0.0.1'
+            LISTEN_ADDRESS = $xjpListenAddress
             LISTEN_PORT = Get-RequiredSetting $settings 'XJP_PORT'
             PASSWORD = $backhaulPassword
             TLS_SERVER_NAME = Get-RequiredSetting $settings 'XJP_TLS_NAME'
@@ -924,7 +934,13 @@ function Main {
                 -CertificatePath $hkCert `
                 -NodeName $mihomoName `
                 -MixedPort ([int](Get-RequiredSetting $settings 'LOCAL_PROXY_PORT')) `
-                -ExpectedExitIp (Get-RequiredSetting $settings 'XJP_PUBLIC_IP')
+                -ExpectedExitIp (Get-RequiredSetting $settings 'XJP_PUBLIC_IP') `
+                -XjpDirectEnabled $mihomoXjpDirectEnabled `
+                -XjpServer (Get-RequiredSetting $settings 'XJP_PUBLIC_IP') `
+                -XjpPort ([int](Get-RequiredSetting $settings 'XJP_PORT')) `
+                -XjpPassword $backhaulPassword `
+                -XjpTlsName (Get-RequiredSetting $settings 'XJP_TLS_NAME') `
+                -XjpCertificatePath $xjpCert
             Write-Host "Clash/Mihomo 配置：$($mihomoBundle.Config)" -ForegroundColor Green
         }
     }
